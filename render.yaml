@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: masar
+    runtime: python
+    plan: free
+    buildCommand: "echo no dependencies"
+    startCommand: python -m masar web
+    healthCheckPath: /
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: TRAFFIC_PROVIDER
+        value: google
+      - key: GOOGLE_MAPS_API_KEY
+        sync: false        # set in the Render dashboard, never in the repo
+      - key: MASAR_WEB_CODE
+        sync: false        # access code that unlocks Live mode
+      - key: MASAR_DB
+        value: /tmp/masar.db   # free plan has no persistent disk: live data resets on redeploy

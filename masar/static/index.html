@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Masar | your schedule, watching the road</title>
+<style>
+:root{--g:#0f3d33;--gold:#b8924a;--cream:#faf6ec;--ink:#1c2a26;--mut:#6b7a74}
+*{box-sizing:border-box}body{margin:0;font:16px/1.45 system-ui,sans-serif;background:var(--cream);color:var(--ink)}
+header{background:var(--g);color:#fff;padding:14px 20px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+header h1{margin:0;font:600 22px Georgia,serif;letter-spacing:.5px}header h1 span{color:var(--gold)}
+header .sub{color:#cfe0d9;font-size:13px;flex:1}
+.tabs button{background:transparent;border:1px solid var(--gold);color:#fff;padding:6px 14px;border-radius:20px;cursor:pointer}
+.tabs button.on{background:var(--gold);color:var(--g);font-weight:600}
+main{max-width:1000px;margin:0 auto;padding:16px;display:grid;gap:16px;grid-template-columns:1fr 1fr}
+@media(max-width:760px){main{grid-template-columns:1fr}}
+.card{background:#fff;border:1px solid #e6dfcc;border-radius:12px;padding:14px}
+h2{margin:0 0 10px;font:600 14px system-ui;color:var(--g);text-transform:uppercase;letter-spacing:1px}
+input[type=text]{width:100%;padding:10px;border:1px solid #cfc7b2;border-radius:8px;font:inherit}
+button.p{background:var(--g);color:#fff;border:0;padding:9px 14px;border-radius:8px;cursor:pointer;margin-top:8px}
+button.s{background:#fff;color:var(--g);border:1px solid var(--g);padding:6px 10px;border-radius:8px;cursor:pointer;margin:4px 4px 0 0;font-size:14px}
+.task{border-left:4px solid var(--gold);padding:6px 10px;margin:8px 0;background:#fcfaf3}
+.task.leaving,.task.done,.task.skipped{opacity:.5}.task b{color:var(--g)}
+.msg{background:var(--g);color:#fff;border-radius:12px 12px 12px 2px;padding:10px 12px;margin:8px 0;white-space:pre-wrap;font-size:14px}
+.msg small{display:block;color:var(--gold);margin-bottom:4px}.msg.ask{background:#7a5c20}
+.mut{color:var(--mut);font-size:13px}.badge{display:inline-block;background:var(--gold);color:var(--g);padding:2px 8px;border-radius:10px;font-size:12px;font-weight:600}
+#err{color:#a33;font-size:14px}
+</style></head><body>
+<header><h1>Masar <span>مسار</span></h1><div class="sub">Tell it your day once. It watches the road and tells you when to leave.</div>
+<div class="tabs"><button id="tDemo" class="on">Demo (synthetic)</button><button id="tLive">Live</button></div></header>
+<main>
+<section>
+ <div class="card"><h2>Add tasks</h2>
+  <input type="text" id="txt" placeholder="Dentist Thursday 3 PM, Dubai Healthcare City">
+  <button class="p" id="add">Add</button> <span id="err"></span><div id="ask"></div>
+  <p class="mut">Several at once: separate with commas or "then". Places: <span id="places"></span></p></div>
+ <div class="card" style="margin-top:16px"><h2>Today <span class="mut" id="now"></span></h2><div id="tasks"></div></div>
+ <div class="card" style="margin-top:16px"><h2>Trip start</h2>
+  <button class="s" id="loc">Share my location</button><div class="mut" id="locInfo"></div>
+  <div class="mut">Order: previous task (if you are going there next), fresh location (under 10 min old), then your fixed address.</div></div>
+</section>
+<section>
+ <div class="card" id="demoBox"><h2>Demo controls <span class="badge">synthetic</span></h2>
+  <button class="s" data-d="load">Load Layla's Thursday</button>
+  <button class="s" data-a="60">+1 hour</button><button class="s" data-a="10">+10 min</button>
+  <button class="s" data-i="10">Add 10-min accident</button><button class="s" data-c="1">Clear traffic</button>
+  <div class="mut">Time is simulated: advance to 14:00 to see the first message, add an accident, advance 10 min to see the update.</div></div>
+ <div class="card" style="margin-top:16px"><h2>Masar says</h2><div id="msgs"><div class="mut">Nothing yet.</div></div></div>
+ <div class="card" style="margin-top:16px"><button class="s" id="del">Delete all my data</button>
+  <div class="mut" id="src"></div></div>
+</section></main>
+<script>
+let mode='demo',code=sessionStorage.code||'',watch=null,lastLoc=0;
+const $=id=>document.getElementById(id);
+async function api(path,body){
+  const o=body?{method:'POST',headers:{'Content-Type':'application/json','X-Masar-Code':code},body:JSON.stringify({...body,mode})}:{headers:{'X-Masar-Code':code}};
+  const r=await fetch(path+(body?'':'?mode='+mode),o);
+  if(r.status==401){code=prompt('Access code')||'';sessionStorage.code=code;return api(path,body)}
+  return r.json()}
+function esc(s){return s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}
+async function refresh(){
+  const s=await api('/api/state');
+  $('now').textContent=s.now+(s.mode=='demo'?' (simulated)':'');
+  $('tasks').innerHTML=s.tasks.map(t=>`<div class="task ${t.status}"><b>${esc(t.title)}</b> ${t.start}, ${esc(t.place)}<br><span class="mut">${t.status}${t.leave_by?' | leave by '+t.leave_by:''}</span>
+  ${t.status=='scheduled'?`<br><button class="s" onclick="act(${t.id},'go')">Leaving now</button><button class="s" onclick="act(${t.id},'skip')">Skip</button>`:''}</div>`).join('')||'<div class="mut">No tasks yet.</div>';
+  $('msgs').innerHTML=s.messages.slice().reverse().map(m=>`<div class="msg ${m.kind}"><small>${m.at}</small>${esc(m.text)}</div>`).join('')||'<div class="mut">Nothing yet.</div>';
+  const l=s.location;$('locInfo').textContent=l.age_min==null?'No location shared. Using your fixed address.':`Last location ${l.age_min} min ago: ${l.fresh?'fresh':'stale, using fixed address'}`;
+  $('places').textContent=s.places.slice(0,8).join(', ')+'...';
+  $('src').textContent='Traffic source: '+s.provider+(s.mode=='demo'?' (simulated)':'');
+  $('demoBox').style.display=mode=='demo'?'block':'none'}
+async function act(id,a){await api('/api/action',{id,action:a});refresh()}
+$('add').onclick=async()=>{$('err').textContent='';$('ask').innerHTML='';
+  const r=await api('/api/add',{text:$('txt').value});
+  if(r.error){$('err').textContent=r.error}else{$('txt').value='';
+   $('ask').innerHTML=r.ask.map((a,i)=>`<div class="mut">Which place for "${esc(a.title)}"?</div>`+a.candidates.map(c=>`<button class="s" data-t="${esc(a.title)}" data-s="${a.start}" data-p="${esc(c)}">${esc(c)}</button>`).join('')).join('')+(r.ask.some(a=>!a.candidates.length)?'<div class="mut">I do not know that place. Try a landmark or area name.</div>':'');
+   document.querySelectorAll('#ask button').forEach(b=>b.onclick=async()=>{await api('/api/add_place',{title:b.dataset.t,start:b.dataset.s,place:b.dataset.p});$('ask').innerHTML='';refresh()})}
+  refresh()};
+document.querySelectorAll('[data-d]').forEach(b=>b.onclick=async()=>{await api('/api/demo',{action:'load'});refresh()});
+document.querySelectorAll('[data-a]').forEach(b=>b.onclick=async()=>{await api('/api/demo',{action:'advance',minutes:b.dataset.a});refresh()});
+document.querySelectorAll('[data-i]').forEach(b=>b.onclick=async()=>{await api('/api/demo',{action:'incident',minutes:b.dataset.i});refresh()});
+document.querySelectorAll('[data-c]').forEach(b=>b.onclick=async()=>{await api('/api/demo',{action:'clear'});refresh()});
+$('del').onclick=async()=>{if(confirm('Delete everything?')){await api('/api/delete',{});refresh()}};
+$('loc').onclick=()=>{ if(!navigator.geolocation){$('locInfo').textContent='This browser has no geolocation.';return}
+  if(watch!=null)navigator.geolocation.clearWatch(watch);
+  watch=navigator.geolocation.watchPosition(p=>{if(Date.now()-lastLoc>60000){lastLoc=Date.now();api('/api/location',{lat:p.coords.latitude,lon:p.coords.longitude}).then(refresh)}},
+   e=>{$('locInfo').textContent='Location blocked: '+e.message+'. Using your fixed address.'},{enableHighAccuracy:true,maximumAge:30000})};
+function setMode(m){mode=m;$('tDemo').className=m=='demo'?'on':'';$('tLive').className=m=='live'?'on':'';refresh()}
+$('tDemo').onclick=()=>setMode('demo');$('tLive').onclick=()=>setMode('live');
+refresh();setInterval(refresh,5000);
+</script></body></html>
