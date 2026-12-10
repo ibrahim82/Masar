@@ -152,6 +152,11 @@ class Handler(BaseHTTPRequestHandler):
                     s.add_text("Dentist 3 PM Dubai Healthcare City, then pick up kids 5 PM Jumeirah, dinner 8 PM DIFC Gate Village")
                 elif a == "advance":
                     s.offset += timedelta(minutes=int(d["minutes"]))
+                elif a == "jump":   # jump the simulated clock to HH:MM today (for filming)
+                    h, m = (int(x) for x in str(d["to"]).split(":"))
+                    cur = s.now()
+                    target = cur.replace(hour=h, minute=m, second=0, microsecond=0)
+                    s.offset += target - cur
                 elif a == "incident":
                     s.provider.set_incident(float(d["minutes"]), "an accident ahead (simulated)")
                 elif a == "clear":
