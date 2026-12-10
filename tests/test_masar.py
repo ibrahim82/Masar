@@ -295,7 +295,7 @@ class WebTests(unittest.TestCase):
         call("/api/demo", {"action": "advance", "minutes": 360, "mode": "demo"})
         call("/api/demo", {"action": "load", "mode": "demo"})
         call("/api/demo", {"action": "jump", "to": "14:00", "mode": "demo"})
-        self.assertIn("14:00", call("/api/state?mode=demo")["now"])
+        self.assertIn("2:00 PM", call("/api/state?mode=demo")["now"])
         call("/api/demo", {"action": "advance", "minutes": 360, "mode": "demo"})
         st = call("/api/state?mode=demo")
         self.assertEqual(len(st["tasks"]), 3)

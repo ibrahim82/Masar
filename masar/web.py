@@ -33,7 +33,7 @@ class Session:
 
     def _send(self, text, tid, kind="msg"):
         with self.lock:
-            self.msgs.append({"id": len(self.msgs) + 1, "at": self.now().strftime("%H:%M"), "task": tid, "kind": kind, "text": text})
+            self.msgs.append({"id": len(self.msgs) + 1, "at": self.now().strftime("%-I:%M %p"), "task": tid, "kind": kind, "text": text})
 
     def tick(self):
         with LOCK:
@@ -44,9 +44,9 @@ class Session:
         now = self.now()
         age = round((now - loc[1]).total_seconds() / 60) if loc else None
         return {
-            "mode": self.name, "now": now.strftime("%a %d %b %H:%M"), "provider": self.provider.name,
-            "tasks": [{"id": t.id, "title": t.title, "start": t.start.strftime("%a %H:%M"), "place": t.place.name,
-                       "status": t.status, "leave_by": t.last_leave_by.strftime("%H:%M") if t.last_leave_by else None}
+            "mode": self.name, "now": now.strftime("%a %d %b, %-I:%M %p"), "provider": self.provider.name,
+            "tasks": [{"id": t.id, "title": t.title, "start": t.start.strftime("%a %-I:%M %p"), "place": t.place.name,
+                       "status": t.status, "leave_by": t.last_leave_by.strftime("%-I:%M %p") if t.last_leave_by else None}
                       for t in self.store.all()],
             "messages": self.msgs[-40:],
             "location": {"age_min": age, "fresh": location_fresh(loc, now), "fresh_limit_min": FRESH_LOCATION_MIN},
