@@ -109,10 +109,11 @@ button.s.warn{color:var(--warn)}
 </div>
 </main></div>
 <script>
+const vid=sessionStorage.vid||(sessionStorage.vid=Math.random().toString(36).slice(2)+Date.now().toString(36));
 let geoMsg='',mode='demo',code=sessionStorage.code||'',watch=null,lastLoc=0;
 const $=id=>document.getElementById(id);
 async function api(path,body){
-  const o=body?{method:'POST',headers:{'Content-Type':'application/json','X-Masar-Code':code},body:JSON.stringify({...body,mode})}:{headers:{'X-Masar-Code':code}};
+  const o=body?{method:'POST',headers:{'Content-Type':'application/json','X-Masar-Code':code,'X-Masar-Visitor':vid},body:JSON.stringify({...body,mode})}:{headers:{'X-Masar-Code':code,'X-Masar-Visitor':vid}};
   const r=await fetch(path+(body?'':'?mode='+mode),o);
   if(r.status==401){$('codeBox').style.display='block';return {error:'code',tasks:[],messages:[],location:{},places:[],mode,now:'',provider:''}}
   $('codeBox').style.display='none';return r.json()}

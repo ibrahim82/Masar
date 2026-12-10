@@ -65,10 +65,36 @@ class Session:
 
 
 def make_sessions(live_provider):
-    return {
-        "demo": Session("demo", Store(), SyntheticProvider(), True),
-        "live": Session("live", Store(os.environ.get("MASAR_DB", "masar.db")), live_provider, False),
-    }
+    return {"live": Session("live", Store(os.environ.get("MASAR_DB", "masar.db")), live_provider, False)}
+
+
+LAYLA = "Dentist 3 PM Dubai Healthcare City, then pick up kids 5 PM Jumeirah, dinner 8 PM DIFC Gate Village"
+MAX_DEMOS, DEMO_TTL_S = 300, 2 * 3600
+
+
+def new_demo():
+    s = Session("demo", Store(), SyntheticProvider(), True)
+    demo_reset(s)
+    s.add_text(LAYLA)
+    s.last_used = time.time()
+    return s
+
+
+def get_session(sessions, mode, visitor):
+    """Live is one shared session (single owner, behind the code). Demo is one private session per visitor id."""
+    if mode == "live":
+        return sessions["live"]
+    demos = sessions.setdefault("demos", {})
+    now = time.time()
+    for k in [k for k, v in demos.items() if now - v.last_used > DEMO_TTL_S]:
+        del demos[k]
+    vid = (visitor or "default")[:64]
+    if vid not in demos:
+        if len(demos) >= MAX_DEMOS:   # drop the least recently used
+            del demos[min(demos, key=lambda k: demos[k].last_used)]
+        demos[vid] = new_demo()
+    demos[vid].last_used = now
+    return demos[vid]
 
 
 def demo_reset(s: Session):
@@ -108,7 +134,7 @@ class Handler(BaseHTTPRequestHandler):
             mode = "live" if "mode=live" in self.path else "demo"
             if not self._authed(mode):
                 return self._json({"error": "code"}, 401)
-            s = self.sessions[mode]
+            s = get_session(self.sessions, mode, self.headers.get("X-Masar-Visitor"))
             s.tick()
             with LOCK:
                 return self._json(s.state())
@@ -130,7 +156,7 @@ class Handler(BaseHTTPRequestHandler):
         mode = "live" if d.get("mode") == "live" else "demo"
         if not self._authed(mode):
             return self._json({"error": "code"}, 401)
-        s = self.sessions[mode]
+        s = get_session(self.sessions, mode, self.headers.get("X-Masar-Visitor"))
         path = self.path
         try:
             if path == "/api/add":
@@ -149,7 +175,7 @@ class Handler(BaseHTTPRequestHandler):
                 a = d["action"]
                 if a == "load":
                     demo_reset(s)
-                    s.add_text("Dentist 3 PM Dubai Healthcare City, then pick up kids 5 PM Jumeirah, dinner 8 PM DIFC Gate Village")
+                    s.add_text(LAYLA)
                 elif a == "advance":
                     s.offset += timedelta(minutes=int(d["minutes"]))
                 elif a == "jump":   # jump the simulated clock to HH:MM today (for filming)
@@ -176,7 +202,6 @@ class Handler(BaseHTTPRequestHandler):
 
 def serve(live_provider, host="127.0.0.1", port=8080):
     Handler.sessions = make_sessions(live_provider)
-    demo_reset(Handler.sessions["demo"])
     Handler.code = os.environ.get("MASAR_WEB_CODE")
 
     def loop():

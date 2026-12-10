@@ -276,14 +276,15 @@ class WebTests(unittest.TestCase):
         from http.server import ThreadingHTTPServer
         from masar import web
         web.Handler.sessions = web.make_sessions(SyntheticProvider())
-        web.demo_reset(web.Handler.sessions["demo"])
         web.Handler.code = "secret"
         srv = ThreadingHTTPServer(("127.0.0.1", 0), web.Handler)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         base = f"http://127.0.0.1:{srv.server_port}"
 
-        def call(path, body=None, code=None):
+        def call(path, body=None, code=None, vid=None):
             h = {"Content-Type": "application/json"}
+            if vid:
+                h["X-Masar-Visitor"] = vid
             if code:
                 h["X-Masar-Code"] = code
             r = urllib.request.Request(base + path, data=json.dumps(body).encode() if body else None, headers=h)
@@ -303,6 +304,15 @@ class WebTests(unittest.TestCase):
         self.assertEqual(call("/api/state?mode=live"), 401)
         self.assertEqual(call("/api/state?mode=live", None, "secret")["mode"], "live")
         self.assertEqual(call("/api/add", {"text": "buy milk", "mode": "demo"}), 400)
+        # per-visitor demo sessions: A's clock jump must not move B's clock
+        a = call("/api/state?mode=demo", vid="visitor-a")
+        b0 = call("/api/state?mode=demo", vid="visitor-b")
+        self.assertIn("8:00 AM", b0["now"])
+        self.assertEqual(len(b0["tasks"]), 3)   # new visitors open on Layla's Thursday
+        call("/api/demo", {"action": "jump", "to": "16:00", "mode": "demo"}, vid="visitor-a")
+        self.assertIn("4:00 PM", call("/api/state?mode=demo", vid="visitor-a")["now"])
+        self.assertIn("8:00 AM", call("/api/state?mode=demo", vid="visitor-b")["now"])
+        self.assertEqual(call("/api/state?mode=demo", vid="visitor-b")["messages"], [])
         web.Handler.code = None   # no code configured => live stays locked
         self.assertEqual(call("/api/state?mode=live", None, "x"), 401)
         srv.shutdown()
