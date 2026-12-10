@@ -25,6 +25,8 @@ button.s{background:#fff;color:var(--g);border:1px solid var(--g);padding:6px 10
 </style></head><body>
 <header><h1>Masar <span>مسار</span></h1><div class="sub">Tell it your day once. It watches the road and tells you when to leave.</div>
 <div class="tabs"><button id="tDemo" class="on">Demo (synthetic)</button><button id="tLive">Live</button></div></header>
+<div id="codeBox" style="display:none;max-width:1000px;margin:12px auto;padding:0 16px"><div class="card"><h2>Live tab access code</h2>
+<input type="text" id="codeIn" placeholder="Access code" autocomplete="off"><button class="p" id="codeGo">Unlock</button></div></div>
 <main>
 <section>
  <div class="card"><h2>Add tasks</h2>
@@ -47,25 +49,27 @@ button.s{background:#fff;color:var(--g);border:1px solid var(--g);padding:6px 10
   <div class="mut" id="src"></div></div>
 </section></main>
 <script>
-let mode='demo',code=sessionStorage.code||'',watch=null,lastLoc=0;
+let geoMsg='',mode='demo',code=sessionStorage.code||'',watch=null,lastLoc=0;
 const $=id=>document.getElementById(id);
 async function api(path,body){
   const o=body?{method:'POST',headers:{'Content-Type':'application/json','X-Masar-Code':code},body:JSON.stringify({...body,mode})}:{headers:{'X-Masar-Code':code}};
   const r=await fetch(path+(body?'':'?mode='+mode),o);
-  if(r.status==401){code=prompt('Access code')||'';sessionStorage.code=code;return api(path,body)}
-  return r.json()}
+  if(r.status==401){$('codeBox').style.display='block';return {error:'code',tasks:[],messages:[],location:{},places:[],mode,now:'',provider:''}}
+  $('codeBox').style.display='none';return r.json()}
 function esc(s){return s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}
 async function refresh(){
   const s=await api('/api/state');
+  if(s.error==='code')return;
   $('now').textContent=s.now+(s.mode=='demo'?' (simulated)':'');
   $('tasks').innerHTML=s.tasks.map(t=>`<div class="task ${t.status}"><b>${esc(t.title)}</b> ${t.start}, ${esc(t.place)}<br><span class="mut">${t.status}${t.leave_by?' | leave by '+t.leave_by:''}</span>
   ${t.status=='scheduled'?`<br><button class="s" onclick="act(${t.id},'go')">Leaving now</button><button class="s" onclick="act(${t.id},'skip')">Skip</button>`:''}</div>`).join('')||'<div class="mut">No tasks yet.</div>';
   $('msgs').innerHTML=s.messages.slice().reverse().map(m=>`<div class="msg ${m.kind}"><small>${m.at}</small>${esc(m.text)}</div>`).join('')||'<div class="mut">Nothing yet.</div>';
-  const l=s.location;$('locInfo').textContent=l.age_min==null?'No location shared. Using your fixed address.':`Last location ${l.age_min} min ago: ${l.fresh?'fresh':'stale, using fixed address'}`;
+  const l=s.location;if(geoMsg){$('locInfo').textContent=geoMsg}else $('locInfo').textContent=l.age_min==null?'No location shared. Using your fixed address.':`Last location ${l.age_min} min ago: ${l.fresh?'fresh':'stale, using fixed address'}`;
   $('places').textContent=s.places.slice(0,8).join(', ')+'...';
   $('src').textContent='Traffic source: '+s.provider+(s.mode=='demo'?' (simulated)':'');
   $('demoBox').style.display=mode=='demo'?'block':'none'}
 async function act(id,a){await api('/api/action',{id,action:a});refresh()}
+$('codeGo').onclick=()=>{code=$('codeIn').value.trim();sessionStorage.code=code;refresh()};
 $('add').onclick=async()=>{$('err').textContent='';$('ask').innerHTML='';
   const r=await api('/api/add',{text:$('txt').value});
   if(r.error){$('err').textContent=r.error}else{$('txt').value='';
@@ -77,10 +81,18 @@ document.querySelectorAll('[data-a]').forEach(b=>b.onclick=async()=>{await api('
 document.querySelectorAll('[data-i]').forEach(b=>b.onclick=async()=>{await api('/api/demo',{action:'incident',minutes:b.dataset.i});refresh()});
 document.querySelectorAll('[data-c]').forEach(b=>b.onclick=async()=>{await api('/api/demo',{action:'clear'});refresh()});
 $('del').onclick=async()=>{if(confirm('Delete everything?')){await api('/api/delete',{});refresh()}};
-$('loc').onclick=()=>{ if(!navigator.geolocation){$('locInfo').textContent='This browser has no geolocation.';return}
-  if(watch!=null)navigator.geolocation.clearWatch(watch);
-  watch=navigator.geolocation.watchPosition(p=>{if(Date.now()-lastLoc>60000){lastLoc=Date.now();api('/api/location',{lat:p.coords.latitude,lon:p.coords.longitude}).then(refresh)}},
-   e=>{$('locInfo').textContent='Location blocked: '+e.message+'. Using your fixed address.'},{enableHighAccuracy:true,maximumAge:30000})};
+const inApp=/Telegram|FBAN|FBAV|Instagram|Line\//i.test(navigator.userAgent);
+function sendLoc(p){lastLoc=Date.now();return api('/api/location',{lat:p.coords.latitude,lon:p.coords.longitude}).then(r=>{if(r.error)return;geoMsg='';refresh()})}
+$('loc').onclick=()=>{
+  if(!navigator.geolocation){geoMsg='This browser has no geolocation. Open Masar in Safari or Chrome.';refresh();return}
+  geoMsg='Asking your browser for permission...';$('locInfo').textContent=geoMsg;
+  navigator.geolocation.getCurrentPosition(p=>{sendLoc(p);
+    if(watch!=null)navigator.geolocation.clearWatch(watch);
+    watch=navigator.geolocation.watchPosition(q=>{if(Date.now()-lastLoc>60000)sendLoc(q)},()=>{},{enableHighAccuracy:true,maximumAge:30000})},
+   e=>{const why=e.code==1?'Permission denied. Allow location for this site in your browser settings, then tap again.':e.code==2?'Position unavailable. Turn on Location Services and try again.':'Timed out. Try again.';
+     geoMsg=why+(inApp?' You are in an in-app browser: open this page in Safari or Chrome.':'')+' Using your fixed address meanwhile.';refresh()},
+   {enableHighAccuracy:true,timeout:15000,maximumAge:30000})};
+if(inApp){document.addEventListener('DOMContentLoaded',()=>{$('locInfo').textContent='Tip: you are in an in-app browser, which often blocks location. Open this page in Safari or Chrome.'})}
 function setMode(m){mode=m;$('tDemo').className=m=='demo'?'on':'';$('tLive').className=m=='live'?'on':'';refresh()}
 $('tDemo').onclick=()=>setMode('demo');$('tLive').onclick=()=>setMode('live');
 refresh();setInterval(refresh,5000);
